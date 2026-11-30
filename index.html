@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Casa Ramírez</title>
+    <link rel="stylesheet" href="css/estilos.css">
+</head>
+<body>
+<div id="raiz"></div>
+<script src="js/datos.js"></script>
+<script src="js/app.js"></script>
+<script>
+Casa.pagina('index', (main, s) => {
+    const d = Casa.datos();
+    const total = d.productos.filter(p => p.activo === 1).length;
+    const bajos = d.stock
+        .filter(st => st.id_sucursal === s.id_sucursal && st.cantidad <= st.stock_minimo)
+        .map(st => ({ p: d.productos.find(p => p.id_producto === st.id_producto), st }))
+        .filter(x => x.p && x.p.activo === 1)
+        .sort((a, b) => a.p.nombre.localeCompare(b.p.nombre, 'es'));
+
+    let html = '<h1>Inicio</h1><div class="tarjetas">' +
+        '<div class="tarjeta"><div>Productos activos</div><div class="numero">' + total + '</div></div>' +
+        '<div class="tarjeta"><div>Productos con stock bajo</div><div class="numero">' + bajos.length + '</div></div></div>' +
+        '<div class="tarjeta"><h3>Para reponer</h3>';
+    if (!bajos.length) {
+        html += '<p>No hay productos con stock bajo.</p>';
+    } else {
+        html += '<div class="tabla-scroll"><table><tr><th>Producto</th><th>Stock actual</th><th>Mínimo</th></tr>' +
+            bajos.map(x => '<tr class="bajo"><td>' + Casa.e(x.p.nombre) + '</td><td>' + Casa.e(x.st.cantidad) +
+                '</td><td>' + Casa.e(x.st.stock_minimo) + '</td></tr>').join('') + '</table></div>';
+    }
+    main.innerHTML = html + '</div>';
+});
+</script>
+</body>
+</html>

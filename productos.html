@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Productos y stock - Casa Ramírez</title>
+    <link rel="stylesheet" href="css/estilos.css">
+</head>
+<body>
+<div id="raiz"></div>
+<script src="js/datos.js"></script>
+<script src="js/app.js"></script>
+<script>
+Casa.pagina('productos', (main, s) => {
+    const e = Casa.e;
+    const puede = ['dueño', 'administrativa'].includes(s.rol);
+    const suc = s.id_sucursal;
+    let msg = '', err = '', editId = 0, q = '';
+
+    function guardarProducto(f) {
+        const d = Casa.datos();
+        const id = parseInt(f.id_producto.value) || 0;
+        const cat = parseInt(f.id_categoria.value) || 0;
+        const codigo = f.codigo_barras.value.trim() || null;
+        const nombre = f.nombre.value.trim();
+        const unidad = f.unidad_venta.value;
+        const costo = Casa.num(f.costo.value), precio = Casa.num(f.precio.value);
+        const cant = Casa.num(f.cantidad.value), min = Casa.num(f.stock_minimo.value);
+
+        if (!nombre || !cat) throw new Error('Completá el nombre y la categoría.');
+        if (!['unidad', 'peso', 'metro'].includes(unidad)) throw new Error('Unidad de venta inválida.');
+        if (costo < 0 || precio < 0 || cant < 0 || min < 0) throw new Error('No se admiten valores negativos.');
+        if (codigo && d.productos.some(p => p.codigo_barras === codigo && p.id_producto !== id))
+            throw new Error('Ya existe un producto con ese código de barras o la categoría ya existe.');
+
+        if (id === 0) {
+            const nuevo = Math.max(0, ...d.productos.map(p => p.id_producto)) + 1;
+            d.productos.push({ id_producto: nuevo, id_categoria: cat, codigo_barras: codigo, nombre, unidad_venta: unidad, costo, precio, activo: 1 });
+            d.stock.push({ id_producto: nuevo, id_sucursal: suc, cantidad: cant, stock_minimo: min });
+            return 'Producto creado.';
+        }
+        const p = d.productos.find(x => x.id_producto === id);
+        Object.assign(p, { id_categoria: cat, codigo_barras: codigo, nombre, unidad_venta: unidad, costo, precio });
+        const st = Casa.stockDe(id, suc);
+        if (st) { st.cantidad = cant; st.stock_minimo = min; }
+        else d.stock.push({ id_producto: id, id_sucursal: suc, cantidad: cant, stock_minimo: min });
+        return 'Producto actualizado.';
+    }
+
+    function dibujar() {
+        const d = Casa.datos();
+        const edit = editId ? d.productos.find(p => p.id_producto === editId) : null;
+        const es = edit ? (Casa.stockDe(edit.id_producto, suc) || { cantidad: 0, stock_minimo: 0 }) : null;
+        const cats = [...d.categorias].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+        const ql = q.toLowerCase();
+        const lista = d.productos
+            .filter(p => p.activo === 1 && (p.nombre.toLowerCase().includes(ql) || (p.codigo_barras || '').toLowerCase().includes(ql)))
+            .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')).slice(0, 200);
+
+        let h = '<h1>Productos y stock</h1>';
+        if (msg) h += '<div class="ok">' + e(msg) + '</div>';
+        if (err) h += '<div class="error">' + e(err) + '</div>';
+
+        if (puede) {
+            h += '<div class="tarjeta"><h3>Nueva categoría</h3><form id="f-cat" class="grid">' +
+                '<div><label for="nc">Nombre</label><input type="text" id="nc" required></div>' +
+                '<div><button type="submit">Crear categoría</button></div></form></div>';
+            h += '<div class="tarjeta"><h3>' + (edit ? 'Editar producto' : 'Nuevo producto') + '</h3><form id="f-prod" class="grid">' +
+                '<input type="hidden" name="id_producto" value="' + (edit ? edit.id_producto : 0) + '">' +
+                '<div><label>Nombre</label><input type="text" name="nombre" required value="' + e(edit ? edit.nombre : '') + '"></div>' +
+                '<div><label>Código de barras (opcional)</label><input type="text" name="codigo_barras" value="' + e(edit ? edit.codigo_barras : '') + '"></div>' +
+                '<div><label>Categoría</label><select name="id_categoria" required><option value="">Elegir...</option>' +
+                    cats.map(c => '<option value="' + c.id_categoria + '"' + (edit && edit.id_categoria === c.id_categoria ? ' selected' : '') + '>' + e(c.nombre) + '</option>').join('') + '</select></div>' +
+                '<div><label>Se vende por</label><select name="unidad_venta">' +
+                    ['unidad', 'peso', 'metro'].map(u => '<option value="' + u + '"' + (edit && edit.unidad_venta === u ? ' selected' : '') + '>' + u + '</option>').join('') + '</select></div>' +
+                '<div><label>Costo</label><input type="number" step="0.01" min="0" name="costo" required value="' + e(edit ? edit.costo : 0) + '"></div>' +
+                '<div><label>Precio de venta</label><input type="number" step="0.01" min="0" name="precio" required value="' + e(edit ? edit.precio : 0) + '"></div>' +
+                '<div><label>Stock actual</label><input type="number" step="0.001" min="0" name="cantidad" required value="' + e(es ? es.cantidad : 0) + '"></div>' +
+                '<div><label>Stock mínimo</label><input type="number" step="0.001" min="0" name="stock_minimo" required value="' + e(es ? es.stock_minimo : 0) + '"></div>' +
+                '<div><button type="submit">' + (edit ? 'Guardar cambios' : 'Crear producto') + '</button> ' +
+                (edit ? '<button type="button" id="cancelar" style="background:#888">Cancelar</button>' : '') + '</div></form></div>';
+        }
+
+        h += '<div class="tarjeta"><form id="f-buscar" class="grid"><div><label for="q">Buscar por nombre o código</label>' +
+            '<input type="text" id="q" value="' + e(q) + '" placeholder="Ej: martillo o 7791000000011"></div>' +
+            '<div><button type="submit">Buscar</button></div></form></div>';
+
+        h += '<div class="tabla-scroll"><table><tr><th>Producto</th><th>Código</th><th>Categoría</th><th>Unidad</th><th>Costo</th><th>Precio</th><th>Stock</th><th>Mínimo</th>' +
+            (puede ? '<th>Acciones</th>' : '') + '</tr>';
+        lista.forEach(p => {
+            const st = Casa.stockDe(p.id_producto, suc) || { cantidad: 0, stock_minimo: 0 };
+            const cat = d.categorias.find(c => c.id_categoria === p.id_categoria);
+            h += '<tr class="' + (st.cantidad <= st.stock_minimo ? 'bajo' : '') + '"><td>' + e(p.nombre) + '</td><td>' + e(p.codigo_barras) + '</td><td>' +
+                e(cat ? cat.nombre : '') + '</td><td>' + e(p.unidad_venta) + '</td><td>' + Casa.dinero(p.costo) + '</td><td>' + Casa.dinero(p.precio) +
+                '</td><td>' + e(st.cantidad) + '</td><td>' + e(st.stock_minimo) + '</td>' +
+                (puede ? '<td><a class="link" href="#" data-editar="' + p.id_producto + '">Editar</a> ' +
+                    '<button type="button" class="peligro" style="padding:3px 8px" data-baja="' + p.id_producto + '">Baja</button></td>' : '') + '</tr>';
+        });
+        if (!lista.length) h += '<tr><td colspan="9">No hay productos para mostrar.</td></tr>';
+        h += '</table></div><p class="nota">Demostración: los cambios se guardan solo en este navegador. ' +
+            '<a class="link" href="#" id="restaurar">Restaurar datos de ejemplo</a></p>';
+        main.innerHTML = h;
+        conectar();
+    }
+
+    function conectar() {
+        const $ = id => document.getElementById(id);
+        if ($('f-cat')) $('f-cat').addEventListener('submit', ev => {
+            ev.preventDefault(); msg = ''; err = '';
+            const nombre = $('nc').value.trim(), d = Casa.datos();
+            if (!nombre) err = 'Escribí el nombre de la categoría.';
+            else if (d.categorias.some(c => c.nombre.toLowerCase() === nombre.toLowerCase())) err = 'Ya existe un producto con ese código de barras o la categoría ya existe.';
+            else { d.categorias.push({ id_categoria: Math.max(0, ...d.categorias.map(c => c.id_categoria)) + 1, nombre }); Casa.guardar(); msg = 'Categoría creada.'; }
+            dibujar();
+        });
+        if ($('f-prod')) $('f-prod').addEventListener('submit', ev => {
+            ev.preventDefault(); msg = ''; err = '';
+            try { msg = guardarProducto(ev.target); Casa.guardar(); editId = 0; } catch (x) { err = x.message; }
+            dibujar();
+        });
+        if ($('cancelar')) $('cancelar').addEventListener('click', () => { editId = 0; msg = err = ''; dibujar(); });
+        $('f-buscar').addEventListener('submit', ev => { ev.preventDefault(); q = $('q').value.trim(); msg = err = ''; dibujar(); });
+        main.querySelectorAll('[data-editar]').forEach(a => a.addEventListener('click', ev => {
+            ev.preventDefault(); editId = parseInt(a.dataset.editar); msg = err = ''; dibujar(); window.scrollTo(0, 0);
+        }));
+        main.querySelectorAll('[data-baja]').forEach(b => b.addEventListener('click', () => {
+            if (!confirm('¿Dar de baja este producto?')) return;
+            const p = Casa.datos().productos.find(x => x.id_producto === parseInt(b.dataset.baja));
+            if (p) p.activo = 0;
+            Casa.guardar(); msg = 'Producto dado de baja.'; err = ''; dibujar();
+        }));
+        $('restaurar').addEventListener('click', ev => { ev.preventDefault(); Casa.restaurar(); editId = 0; msg = 'Datos de ejemplo restaurados.'; err = ''; dibujar(); });
+    }
+    dibujar();
+});
+</script>
+</body>
+</html>
